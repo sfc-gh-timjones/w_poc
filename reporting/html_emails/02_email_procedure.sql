@@ -26,7 +26,7 @@ CREATE OR REPLACE PROCEDURE WKS_POC.REPORTING.SEND_COMPLIANCE_EMAIL(
   RETURNS VARCHAR
   LANGUAGE PYTHON
   RUNTIME_VERSION = '3.12'
-  PACKAGES       = ('snowflake-snowpark-python')
+  PACKAGES       = ('snowflake-snowpark-python', 'pandas', 'pyarrow')
   HANDLER        = 'run'
 AS
 $$
