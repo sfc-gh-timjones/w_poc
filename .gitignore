@@ -8,6 +8,7 @@
 !/sbn_ingest_codebundle_warehouse/
 !/TRANSFORMATIONS/
 !/reporting/
+!/AI/
 
 # Local notes not for the customer
 /sbn_ingest_lift_shift/99_api_cleanup.sql

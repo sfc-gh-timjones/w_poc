@@ -2,16 +2,30 @@
 -- html_emails_2/01_setup.sql — PRODUCTION email setup (one-time)
 -- Run as ACCOUNTADMIN.
 --
--- Requires: html_emails/01_setup.sql already run
---   (creates WKS_COMPLIANCE_EMAIL_INT and WKS_POC.REPORTING schema)
---
--- New objects created here:
+-- Creates:
+--   WKS_COMPLIANCE_EMAIL_INT            — email notification integration
+--   WKS_POC.REPORTING                   — schema for email + Streamlit objects
 --   WKS_POC.REPORTING.EMAIL_RECIPIENTS  — control table with ACTIVE_FLG
+--
+-- Note: no ALLOWED_RECIPIENTS — emails can be sent to any verified address
+-- in the account. Recipients just need to exist as Snowflake users with a
+-- verified email (they do not need to log in; account admins can create them).
 -- =====================================================================
 USE ROLE ACCOUNTADMIN;
 USE DATABASE WKS_POC;
-USE SCHEMA REPORTING;
 USE WAREHOUSE INGESTION_WH;
+
+-- Email notification integration (no ALLOWED_RECIPIENTS restriction)
+CREATE OR REPLACE NOTIFICATION INTEGRATION WKS_COMPLIANCE_EMAIL_INT
+  TYPE = EMAIL
+  ENABLED = TRUE
+  COMMENT = 'WKS compliance report daily emails';
+
+-- Schema: shared by the email stored procedure, tasks, and Streamlit app
+CREATE SCHEMA IF NOT EXISTS WKS_POC.REPORTING
+  COMMENT = 'WKS compliance reporting objects (email tasks, Streamlit app)';
+
+USE SCHEMA REPORTING;
 
 -- Control table: who receives the daily compliance email.
 -- ACTIVE_FLG = FALSE pauses emails to a recipient without deleting them.
