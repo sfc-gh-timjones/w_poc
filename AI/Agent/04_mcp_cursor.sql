@@ -93,7 +93,34 @@ GRANT USAGE ON MCP SERVER WKS_POC.REPORTING.WKS_COMPLIANCE_CURSOR_MCP
   TO ROLE WKS_MCP_ACCESS;
 
 -- =====================================================================
--- SECTION 4 — GET MCP SERVER URL
+-- SECTION 5 — CREATE PAT FOR CURRENT USER
+-- =====================================================================
+-- Generates a 90-day PAT for whoever is running this script.
+-- The PAT is scoped to WKS_MCP_ACCESS — even if your Snowflake user
+-- has ACCOUNTADMIN, the token can only be used with that role.
+--
+-- ⚠️  COPY token_secret FROM THE RESULT — it is only shown once.
+--     Paste it into mcp.json or set it as SNOWFLAKE_MCP_PAT (Section 6).
+
+DECLARE
+  username VARCHAR DEFAULT CURRENT_USER();
+  stmt     VARCHAR;
+  res      RESULTSET;
+BEGIN
+  stmt := 'ALTER USER ' || username || '
+    ADD PROGRAMMATIC ACCESS TOKEN WKS_CURSOR_MCP_PAT
+    ROLE_RESTRICTION = ''WKS_MCP_ACCESS''
+    DAYS_TO_EXPIRY   = 90
+    COMMENT          = ''Cursor IDE access to WKS Compliance MCP server''';
+  res := (EXECUTE IMMEDIATE stmt);
+  RETURN TABLE(res);
+END;
+
+-- To remove the PAT later (cleanup):
+-- EXECUTE IMMEDIATE 'ALTER USER ' || CURRENT_USER() || ' REMOVE PROGRAMMATIC ACCESS TOKEN WKS_CURSOR_MCP_PAT';
+
+-- =====================================================================
+-- SECTION 6 — GET MCP SERVER URL
 -- =====================================================================
 -- Run this query and copy the value into your mcp.json "url" field.
 
@@ -105,15 +132,10 @@ SELECT
   AS mcp_server_url;
 
 -- =====================================================================
--- SECTION 5 — CURSOR SETUP (PAT auth)
+-- SECTION 7 — CURSOR SETUP (PAT auth)
 -- =====================================================================
 --
--- Step 1: Generate a PAT for each user who needs Cursor access.
---   Snowsight → Admin → Security → Programmatic Access Tokens
---   → Generate Token
---   - Role: WKS_MCP_ACCESS
---   - Set an expiry (e.g. 90 days)
---   - Copy the token secret — you only see it once.
+-- Step 1: Copy the token_secret value from the Section 5 result above.
 --
 -- Step 2: Set an environment variable for the token.
 --
@@ -125,7 +147,7 @@ SELECT
 --
 -- Step 3: Edit ~/.cursor/mcp.json (macOS/Linux) or
 --         %APPDATA%\Cursor\User\mcp.json (Windows).
---         Paste the mcp_server_url value from Section 4 into "url".
+--         Paste the mcp_server_url value from Section 6 into "url".
 --
 -- {
 --   "mcpServers": {
@@ -152,7 +174,7 @@ SELECT
 --   is not available on most Snowflake accounts. PAT is the workaround.
 --
 -- =====================================================================
--- SECTION 6 — USER SETUP
+-- SECTION 8 — USER SETUP
 -- =====================================================================
 -- Each user needs WKS_MCP_ACCESS as their DEFAULT_ROLE and
 -- WKS_MCP_ACCESS_WH as their DEFAULT_WAREHOUSE:
@@ -163,10 +185,11 @@ SELECT
 --         DEFAULT_WAREHOUSE = 'WKS_MCP_ACCESS_WH';
 --
 -- =====================================================================
--- SECTION 7 — CLEANUP
+-- SECTION 9 — CLEANUP
 -- =====================================================================
 
 -- DROP MCP SERVER IF EXISTS WKS_POC.REPORTING.WKS_COMPLIANCE_CURSOR_MCP;
+-- EXECUTE IMMEDIATE 'ALTER USER ' || CURRENT_USER() || ' REMOVE PROGRAMMATIC ACCESS TOKEN WKS_CURSOR_MCP_PAT';
 -- (Shared objects — only drop if also cleaning up script 03):
 -- REVOKE ROLE WKS_MCP_ACCESS FROM ROLE SYSADMIN;
 -- DROP ROLE      IF EXISTS WKS_MCP_ACCESS;
