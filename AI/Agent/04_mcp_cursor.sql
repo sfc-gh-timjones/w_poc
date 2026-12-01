@@ -1,14 +1,14 @@
 -- =====================================================================
 -- AI/Agent/04_mcp_cursor.sql — Snowflake MCP Server for Cursor IDE
--- Run as ACCOUNTADMIN after 02_agent.sql (03_mcp_integration.sql
--- must run first to create WKS_MCP_ACCESS and its grants).
+-- Run as ACCOUNTADMIN after 02_agent.sql.
+-- Self-contained: runs correctly whether or not 03_mcp_integration.sql
+-- has been run first. All shared objects use IF NOT EXISTS.
 --
 -- Creates:
+--   WKS_MCP_ACCESS_WH                             — XS Gen2 warehouse (30s autosuspend)
+--   WKS_MCP_ACCESS                                — dedicated access role + all grants
 --   WKS_POC.REPORTING.WKS_COMPLIANCE_CURSOR_MCP  — MCP server for Cursor
---   WKS_MCP_OAUTH_CURSOR                         — OAuth integration (Cursor)
---
--- Reuses (already created by 03_mcp_integration.sql):
---   WKS_MCP_ACCESS  — access role + warehouse/db/schema/agent/table grants
+--   WKS_MCP_OAUTH_CURSOR                          — OAuth integration (Cursor)
 --
 -- =====================================================================
 -- HOW CURSOR OAUTH WORKS
@@ -21,9 +21,9 @@
 --
 -- REDIRECT URI:
 --   The placeholder below is https://cursor.sh/oauth/callback. If Cursor
---   shows a redirect_uri_mismatch error when you sign in, update
---   OAUTH_REDIRECT_URI and re-run the CREATE OR REPLACE statement in
---   Section 3. The correct URI is shown in the error message.
+--   shows a redirect_uri_mismatch error when you sign in, copy the URI
+--   from the error, update OAUTH_REDIRECT_URI in Section 4, and re-run
+--   that CREATE OR REPLACE statement only.
 --
 -- =====================================================================
 
@@ -33,7 +33,41 @@ USE SCHEMA REPORTING;
 USE WAREHOUSE INGESTION_WH;
 
 -- =====================================================================
--- SECTION 1 — MCP SERVER OBJECT
+-- SECTION 1 — WAREHOUSE
+-- =====================================================================
+-- XSmall Gen2 warehouse dedicated to MCP sessions. Gen2 is the default
+-- for all new standard Snowflake warehouses (no extra flag needed).
+-- Using IF NOT EXISTS so this is safe to re-run alongside script 03.
+
+CREATE WAREHOUSE IF NOT EXISTS WKS_MCP_ACCESS_WH
+  WAREHOUSE_SIZE   = 'XSMALL'
+  AUTO_SUSPEND     = 30
+  AUTO_RESUME      = TRUE
+  COMMENT          = 'Dedicated warehouse for MCP server access (AI clients)';
+
+-- =====================================================================
+-- SECTION 2 — ACCESS ROLE
+-- =====================================================================
+
+CREATE ROLE IF NOT EXISTS WKS_MCP_ACCESS;
+
+-- Required for Cortex Agents API calls
+GRANT DATABASE ROLE SNOWFLAKE.CORTEX_AGENT_USER TO ROLE WKS_MCP_ACCESS;
+
+-- Full grant chain
+GRANT USAGE  ON WAREHOUSE WKS_MCP_ACCESS_WH                              TO ROLE WKS_MCP_ACCESS;
+GRANT USAGE  ON DATABASE  WKS_POC                                         TO ROLE WKS_MCP_ACCESS;
+GRANT USAGE  ON SCHEMA    WKS_POC.REPORTING                               TO ROLE WKS_MCP_ACCESS;
+GRANT USAGE  ON SCHEMA    WKS_POC.TRANSFORMATIONS                         TO ROLE WKS_MCP_ACCESS;
+GRANT USAGE  ON AGENT     WKS_POC.REPORTING.WKS_COMPLIANCE_AGENT          TO ROLE WKS_MCP_ACCESS;
+GRANT SELECT ON SEMANTIC VIEW WKS_POC.REPORTING.WKS_COMPLIANCE_ANALYST    TO ROLE WKS_MCP_ACCESS;
+GRANT SELECT ON TABLE     WKS_POC.TRANSFORMATIONS.RISK_COMPLIANCE_REPORT  TO ROLE WKS_MCP_ACCESS;
+
+-- Grant to SYSADMIN so admins can manage the role
+GRANT ROLE WKS_MCP_ACCESS TO ROLE SYSADMIN;
+
+-- =====================================================================
+-- SECTION 3 — MCP SERVER OBJECT
 -- =====================================================================
 
 CREATE OR REPLACE MCP SERVER WKS_POC.REPORTING.WKS_COMPLIANCE_CURSOR_MCP
@@ -55,17 +89,11 @@ CREATE OR REPLACE MCP SERVER WKS_POC.REPORTING.WKS_COMPLIANCE_CURSOR_MCP
         openWorldHint: false
   $$;
 
--- =====================================================================
--- SECTION 2 — GRANT ACCESS
--- =====================================================================
--- WKS_MCP_ACCESS and its grants (warehouse, database, schema, agent,
--- semantic view, table) were created in 03_mcp_integration.sql.
-
 GRANT USAGE ON MCP SERVER WKS_POC.REPORTING.WKS_COMPLIANCE_CURSOR_MCP
   TO ROLE WKS_MCP_ACCESS;
 
 -- =====================================================================
--- SECTION 3 — OAUTH INTEGRATION FOR CURSOR (CONFIDENTIAL client)
+-- SECTION 4 — OAUTH INTEGRATION FOR CURSOR (CONFIDENTIAL client)
 -- =====================================================================
 -- Cursor sends both CLIENT_ID and CLIENT_SECRET during the token exchange.
 -- Use OAUTH_CLIENT_TYPE = 'CONFIDENTIAL' to match.
@@ -85,7 +113,7 @@ CREATE OR REPLACE SECURITY INTEGRATION WKS_MCP_OAUTH_CURSOR
   ALLOWED_ROLES_LIST = ('WKS_MCP_ACCESS');
 
 -- =====================================================================
--- SECTION 4 — GET MCP URL AND CREDENTIALS
+-- SECTION 5 — GET MCP URL AND CREDENTIALS
 -- =====================================================================
 -- Run these two queries and copy the values into your mcp.json (Step 2
 -- below) or set them as environment variables.
@@ -102,14 +130,14 @@ SELECT
 SELECT SYSTEM$SHOW_OAUTH_CLIENT_SECRETS('WKS_MCP_OAUTH_CURSOR');
 
 -- =====================================================================
--- SECTION 5 — CURSOR SETUP
+-- SECTION 6 — CURSOR SETUP
 -- =====================================================================
 --
 -- Step 1: Set environment variables (keeps secrets out of the config file).
 --
 --   macOS/Linux (add to ~/.zshrc or ~/.bashrc, then `source ~/.zshrc`):
---     export MCP_CLIENT_ID="<OAUTH_CLIENT_ID from Section 4>"
---     export MCP_CLIENT_SECRET="<OAUTH_CLIENT_SECRET from Section 4>"
+--     export MCP_CLIENT_ID="<OAUTH_CLIENT_ID from Section 5>"
+--     export MCP_CLIENT_SECRET="<OAUTH_CLIENT_SECRET from Section 5>"
 --
 --   Windows (PowerShell):
 --     [Environment]::SetEnvironmentVariable("MCP_CLIENT_ID", "<id>", "User")
@@ -117,12 +145,12 @@ SELECT SYSTEM$SHOW_OAUTH_CLIENT_SECRETS('WKS_MCP_OAUTH_CURSOR');
 --
 -- Step 2: Edit ~/.cursor/mcp.json (macOS/Linux) or
 --         %APPDATA%\Cursor\User\mcp.json (Windows).
---         Paste the mcp_server_url value from Section 4 into "url".
+--         Paste the mcp_server_url value from Section 5 into "url".
 --
 -- {
 --   "mcpServers": {
 --     "wks-compliance": {
---       "url": "<mcp_server_url from Section 4>",
+--       "url": "<mcp_server_url from Section 5>",
 --       "auth": {
 --         "CLIENT_ID": "${env:MCP_CLIENT_ID}",
 --         "CLIENT_SECRET": "${env:MCP_CLIENT_SECRET}"
@@ -137,25 +165,30 @@ SELECT SYSTEM$SHOW_OAUTH_CLIENT_SECRETS('WKS_MCP_OAUTH_CURSOR');
 --         A browser opens for Snowflake OAuth consent. Sign in and approve.
 --
 --         If you see redirect_uri_mismatch: copy the URI from the error,
---         update OAUTH_REDIRECT_URI in Section 3, re-run that statement,
+--         update OAUTH_REDIRECT_URI in Section 4, re-run that statement,
 --         then try Sign in again.
 --
 -- Step 5: Test in Cursor AI chat:
 --         "Which locations are missing safety forms this month?"
 --
 -- =====================================================================
--- SECTION 6 — USER SETUP
+-- SECTION 7 — USER SETUP
 -- =====================================================================
--- Each user needs WKS_MCP_ACCESS as their DEFAULT_ROLE:
+-- Each user needs WKS_MCP_ACCESS as their DEFAULT_ROLE and
+-- WKS_MCP_ACCESS_WH as their DEFAULT_WAREHOUSE:
 --
 --   GRANT ROLE WKS_MCP_ACCESS TO USER <snowflake_username>;
 --   ALTER USER <snowflake_username>
---     SET DEFAULT_ROLE = 'WKS_MCP_ACCESS'
---         DEFAULT_WAREHOUSE = 'INGESTION_WH';
+--     SET DEFAULT_ROLE      = 'WKS_MCP_ACCESS'
+--         DEFAULT_WAREHOUSE = 'WKS_MCP_ACCESS_WH';
 --
 -- =====================================================================
--- SECTION 7 — CLEANUP
+-- SECTION 8 — CLEANUP
 -- =====================================================================
 
 -- DROP MCP SERVER   IF EXISTS WKS_POC.REPORTING.WKS_COMPLIANCE_CURSOR_MCP;
 -- DROP SECURITY INTEGRATION IF EXISTS WKS_MCP_OAUTH_CURSOR;
+-- (Shared objects — only drop if you are also cleaning up script 03):
+-- REVOKE ROLE WKS_MCP_ACCESS FROM ROLE SYSADMIN;
+-- DROP ROLE      IF EXISTS WKS_MCP_ACCESS;
+-- DROP WAREHOUSE IF EXISTS WKS_MCP_ACCESS_WH;
