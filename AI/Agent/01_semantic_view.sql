@@ -22,6 +22,28 @@ CREATE OR REPLACE SEMANTIC VIEW WKS_POC.REPORTING.WKS_COMPLIANCE_ANALYST
     compliance_report AS WKS_POC.TRANSFORMATIONS.RISK_COMPLIANCE_REPORT
   )
 
+  FACTS (
+    compliance_report.chargeback_amount
+      AS "Chargeback"
+      COMMENT = 'Raw chargeback amount in dollars for this location and period. Aggregate with SUM() to get totals by district or brand.',
+
+    compliance_report.employee_obs_encoded
+      AS "Monthly Employee Safety Behavior Observation Form Encoded"
+      COMMENT = '1 = Completed, 0 = Missing. Use AVG() * 100 for completion rate.',
+
+    compliance_report.safety_meeting_encoded
+      AS "Monthly Safety Committee Meeting Form Encoded"
+      COMMENT = '1 = Completed, 0 = Missing. Use AVG() * 100 for completion rate.',
+
+    compliance_report.store_inspection_encoded
+      AS "Monthly Store Inspection Form Encoded"
+      COMMENT = '1 = Completed, 0 = Missing. Use AVG() * 100 for completion rate.',
+
+    compliance_report.wks_plus_encoded
+      AS "WKS+ Completion Encoded"
+      COMMENT = '1 = Completed, 0 = Missing. Use AVG() * 100 for WKS+ completion rate.'
+  )
+
   DIMENSIONS (
     compliance_report.compliance_period
       AS "Compliance Proxy Date"
@@ -84,33 +106,33 @@ CREATE OR REPLACE SEMANTIC VIEW WKS_POC.REPORTING.WKS_COMPLIANCE_ANALYST
       COMMENT = 'Total number of location-period rows.',
 
     compliance_report.total_chargeback
-      AS SUM("Chargeback")
+      AS SUM(compliance_report.chargeback_amount)
       COMMENT = 'Total chargeback in dollars. Locations with incomplete forms are charged back.',
 
     compliance_report.avg_chargeback_per_location
-      AS AVG("Chargeback")
+      AS AVG(compliance_report.chargeback_amount)
       COMMENT = 'Average chargeback amount per location.',
 
     compliance_report.employee_obs_completion_rate
-      AS AVG("Monthly Employee Safety Behavior Observation Form Encoded") * 100
+      AS AVG(compliance_report.employee_obs_encoded) * 100
       COMMENT = 'Percentage of locations that completed the Employee Observation form (0-100).',
 
     compliance_report.safety_meeting_completion_rate
-      AS AVG("Monthly Safety Committee Meeting Form Encoded") * 100
+      AS AVG(compliance_report.safety_meeting_encoded) * 100
       COMMENT = 'Percentage of locations that completed the Safety Committee Meeting form (0-100).',
 
     compliance_report.store_inspection_completion_rate
-      AS AVG("Monthly Store Inspection Form Encoded") * 100
+      AS AVG(compliance_report.store_inspection_encoded) * 100
       COMMENT = 'Percentage of locations that completed the Store Inspection form (0-100).',
 
     compliance_report.wks_plus_completion_rate
-      AS AVG("WKS+ Completion") * 100
+      AS AVG(compliance_report.wks_plus_encoded) * 100
       COMMENT = 'WKS+ program completion rate as a percentage (0-100).',
 
     compliance_report.overall_compliance_rate
-      AS AVG(("Monthly Employee Safety Behavior Observation Form Encoded"
-              + "Monthly Safety Committee Meeting Form Encoded"
-              + "Monthly Store Inspection Form Encoded") / 3.0) * 100
+      AS AVG((compliance_report.employee_obs_encoded
+              + compliance_report.safety_meeting_encoded
+              + compliance_report.store_inspection_encoded) / 3.0) * 100
       COMMENT = 'Overall compliance rate across all three required safety forms (0-100).'
   )
 
@@ -129,7 +151,7 @@ CREATE OR REPLACE SEMANTIC VIEW WKS_POC.REPORTING.WKS_COMPLIANCE_ANALYST
     chargeback_by_district AS (
       QUESTION 'What is the total chargeback by district this period?'
       VERIFIED_AT 1764556800
-      ONBOARDING_QUESTION FALSE
+      ONBOARDING_QUESTION TRUE
       VERIFIED_BY '(STEWARD = wks_data_team)'
       SQL 'SELECT "District Leader & Area Filter" AS district, COUNT(*) AS total_locations, AVG(("Monthly Employee Safety Behavior Observation Form Encoded" + "Monthly Safety Committee Meeting Form Encoded" + "Monthly Store Inspection Form Encoded") / 3.0) * 100 AS overall_compliance_pct, SUM("Chargeback") AS total_chargeback FROM WKS_POC.TRANSFORMATIONS.RISK_COMPLIANCE_REPORT WHERE "Compliance Proxy Date" = (SELECT MAX("Compliance Proxy Date") FROM WKS_POC.TRANSFORMATIONS.RISK_COMPLIANCE_REPORT WHERE "Compliance Proxy Date" <= CURRENT_DATE()) GROUP BY "District Leader & Area Filter" ORDER BY total_chargeback DESC'
     ),
