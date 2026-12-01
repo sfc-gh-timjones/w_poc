@@ -39,6 +39,14 @@ CREATE WAREHOUSE IF NOT EXISTS AI_WH
 GRANT SELECT ON SEMANTIC VIEW WKS_POC.REPORTING.WKS_COMPLIANCE_ANALYST
   TO ROLE ACCOUNTADMIN;
 
+-- ⚠️  CREATE OR REPLACE drops ALL grants on the agent.
+--     After running this script, re-run the GRANT USAGE ON AGENT
+--     statements from scripts 03 and 04 to restore MCP access.
+--     Alternatively, run the grant block below:
+--
+--   GRANT USAGE ON AGENT WKS_POC.REPORTING.WKS_COMPLIANCE_AGENT
+--     TO ROLE WKS_MCP_ACCESS;  -- requires script 03/04 to have run first
+
 CREATE OR REPLACE AGENT WKS_POC.REPORTING.WKS_COMPLIANCE_AGENT
   COMMENT = 'Answers questions about WKS restaurant safety compliance: form completion rates, chargebacks, missing locations, and district or brand comparisons. Data source: RISK_COMPLIANCE_REPORT (monthly periods, 150 locations, 4 brands, 12 districts).'
   PROFILE = '{"display_name": "WKS Compliance Assistant", "color": "blue"}'
@@ -99,6 +107,10 @@ CREATE OR REPLACE AGENT WKS_POC.REPORTING.WKS_COMPLIANCE_AGENT
         warehouse: AI_WH
       query_timeout: 60
   $$;
+
+-- Grant to SYSADMIN so admins can always invoke the agent regardless of
+-- which script was run last (SYSADMIN always exists; safe to run here).
+GRANT USAGE ON AGENT WKS_POC.REPORTING.WKS_COMPLIANCE_AGENT TO ROLE SYSADMIN;
 
 -- Verify the agent was created
 DESCRIBE AGENT WKS_POC.REPORTING.WKS_COMPLIANCE_AGENT;
