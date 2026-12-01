@@ -134,6 +134,11 @@ FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()));
 SHOW MCP SERVERS IN SCHEMA WKS_POC.REPORTING;
 DESCRIBE MCP SERVER WKS_POC.REPORTING.WKS_COMPLIANCE_MCP;
 
+SELECT
+    'https://' ||
+    REPLACE(LOWER(CURRENT_ORGANIZATION_NAME() || '-' || CURRENT_ACCOUNT_NAME()), '_', '-') ||
+    '.snowflakecomputing.com/api/v2/databases/WKS_POC/schemas/REPORTING/mcp-servers/WKS_COMPLIANCE_MCP' AS mcp_server_url;
+
 -- =====================================================================
 -- SECTION 5 — CLAUDE DESKTOP SETUP (PAT auth — Option B)
 -- =====================================================================
