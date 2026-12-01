@@ -121,6 +121,11 @@ CREATE OR REPLACE SECURITY INTEGRATION WKS_MCP_OAUTH
 SELECT SYSTEM$SHOW_OAUTH_CLIENT_SECRETS('WKS_MCP_OAUTH');
 -- Use the value in oauth_client_id as your Client ID in Claude.ai.
 -- No client secret is needed for a PUBLIC (PKCE) client.
+SELECT 
+    PARSE_JSON($1):OAUTH_CLIENT_ID::STRING AS client_id,
+    PARSE_JSON($1):OAUTH_CLIENT_SECRET::STRING AS client_secret,
+    PARSE_JSON($1):OAUTH_CLIENT_SECRET_2::STRING AS client_secret_2
+FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()));
 
 -- =====================================================================
 -- SECTION 4 — VERIFY
