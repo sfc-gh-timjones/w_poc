@@ -4,6 +4,10 @@
 --
 -- Creates: WKS_POC.REPORTING.WKS_COMPLIANCE_ANALYST
 --
+-- ⚠️  CREATE OR REPLACE drops ALL grants on the semantic view.
+--     After running this script, re-run the grants below (or from scripts
+--     03/04) to restore WKS_MCP_ACCESS and SYSADMIN access.
+--
 -- Provides Cortex Analyst with a business vocabulary for natural language
 -- queries over RISK_COMPLIANCE_REPORT. Defines:
 --   - 11 dimensions  (period, location, district, brand, state, etc.)
@@ -163,6 +167,18 @@ CREATE OR REPLACE SEMANTIC VIEW WKS_POC.REPORTING.WKS_COMPLIANCE_ANALYST
       SQL 'SELECT "FranchisorAbbr" AS brand, COUNT(*) AS locations, AVG("Monthly Employee Safety Behavior Observation Form Encoded") * 100 AS emp_obs_pct, AVG("Monthly Safety Committee Meeting Form Encoded") * 100 AS safety_mtg_pct, AVG("Monthly Store Inspection Form Encoded") * 100 AS store_insp_pct, SUM("Chargeback") AS total_chargeback FROM WKS_POC.TRANSFORMATIONS.RISK_COMPLIANCE_REPORT WHERE "Compliance Proxy Date" = (SELECT MAX("Compliance Proxy Date") FROM WKS_POC.TRANSFORMATIONS.RISK_COMPLIANCE_REPORT WHERE "Compliance Proxy Date" < DATE_TRUNC(''MONTH'', CURRENT_DATE())) GROUP BY "FranchisorAbbr" ORDER BY total_chargeback DESC'
     )
   );
+
+-- =====================================================================
+-- SECTION 2 — RESTORE GRANTS
+-- =====================================================================
+-- CREATE OR REPLACE above drops all grants. Re-grant immediately so the
+-- agent and MCP roles can query the semantic view without re-running
+-- scripts 03 and 04. These are safe to run repeatedly.
+
+GRANT SELECT ON SEMANTIC VIEW WKS_POC.REPORTING.WKS_COMPLIANCE_ANALYST TO ROLE SYSADMIN;
+-- WKS_MCP_ACCESS is created by scripts 03/04; this grant is a no-op if
+-- those haven't been run yet — run script 03 or 04 to create the role first.
+GRANT SELECT ON SEMANTIC VIEW WKS_POC.REPORTING.WKS_COMPLIANCE_ANALYST TO ROLE WKS_MCP_ACCESS;
 
 -- Verify
 DESCRIBE SEMANTIC VIEW WKS_POC.REPORTING.WKS_COMPLIANCE_ANALYST;
