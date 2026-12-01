@@ -5,9 +5,11 @@
 -- has been run first. All shared objects use IF NOT EXISTS.
 --
 -- Creates:
---   WKS_MCP_ACCESS_WH                             — XS Gen2 warehouse (30s autosuspend)
 --   WKS_MCP_ACCESS                                — dedicated access role + all grants
 --   WKS_POC.REPORTING.WKS_COMPLIANCE_CURSOR_MCP  — MCP server for Cursor
+--
+-- Requires: 02_agent.sql already run (creates AI_WH, the agent, and semantic view)
+-- Self-contained for role/MCP objects; uses IF NOT EXISTS where shared with script 03.
 --
 -- =====================================================================
 -- AUTHENTICATION: PAT (Programmatic Access Token)
@@ -34,20 +36,10 @@ USE SCHEMA REPORTING;
 USE WAREHOUSE INGESTION_WH;
 
 -- =====================================================================
--- SECTION 1 — WAREHOUSE
+-- SECTION 1 — ACCESS ROLE + GRANT CHAIN
 -- =====================================================================
--- XSmall Gen2 dedicated to MCP sessions. IF NOT EXISTS is safe if
--- script 03 was already run.
-
-CREATE WAREHOUSE IF NOT EXISTS WKS_MCP_ACCESS_WH
-  WAREHOUSE_SIZE   = 'XSMALL'
-  AUTO_SUSPEND     = 30
-  AUTO_RESUME      = TRUE
-  COMMENT          = 'Dedicated warehouse for MCP server access (AI clients)';
-
--- =====================================================================
--- SECTION 2 — ACCESS ROLE + GRANT CHAIN
--- =====================================================================
+-- AI_WH is created by 02_agent.sql. This script references it for the
+-- warehouse grant below.
 
 CREATE ROLE IF NOT EXISTS WKS_MCP_ACCESS;
 
@@ -55,7 +47,7 @@ CREATE ROLE IF NOT EXISTS WKS_MCP_ACCESS;
 GRANT DATABASE ROLE SNOWFLAKE.CORTEX_AGENT_USER TO ROLE WKS_MCP_ACCESS;
 
 -- Full grant chain
-GRANT USAGE  ON WAREHOUSE WKS_MCP_ACCESS_WH                              TO ROLE WKS_MCP_ACCESS;
+GRANT USAGE  ON WAREHOUSE AI_WH                                           TO ROLE WKS_MCP_ACCESS;
 GRANT USAGE  ON DATABASE  WKS_POC                                         TO ROLE WKS_MCP_ACCESS;
 GRANT USAGE  ON SCHEMA    WKS_POC.REPORTING                               TO ROLE WKS_MCP_ACCESS;
 GRANT USAGE  ON SCHEMA    WKS_POC.TRANSFORMATIONS                         TO ROLE WKS_MCP_ACCESS;
@@ -177,12 +169,12 @@ SELECT
 -- SECTION 8 — USER SETUP
 -- =====================================================================
 -- Each user needs WKS_MCP_ACCESS as their DEFAULT_ROLE and
--- WKS_MCP_ACCESS_WH as their DEFAULT_WAREHOUSE:
+-- AI_WH as their DEFAULT_WAREHOUSE:
 --
 --   GRANT ROLE WKS_MCP_ACCESS TO USER <snowflake_username>;
 --   ALTER USER <snowflake_username>
 --     SET DEFAULT_ROLE      = 'WKS_MCP_ACCESS'
---         DEFAULT_WAREHOUSE = 'WKS_MCP_ACCESS_WH';
+--         DEFAULT_WAREHOUSE = 'AI_WH';
 --
 -- =====================================================================
 -- SECTION 9 — CLEANUP
@@ -190,7 +182,7 @@ SELECT
 
 -- DROP MCP SERVER IF EXISTS WKS_POC.REPORTING.WKS_COMPLIANCE_CURSOR_MCP;
 -- EXECUTE IMMEDIATE 'ALTER USER ' || CURRENT_USER() || ' REMOVE PROGRAMMATIC ACCESS TOKEN WKS_CURSOR_MCP_PAT';
--- (Shared objects — only drop if also cleaning up script 03):
+-- (AI_WH and shared objects — only drop if also cleaning up scripts 02/03):
 -- REVOKE ROLE WKS_MCP_ACCESS FROM ROLE SYSADMIN;
 -- DROP ROLE      IF EXISTS WKS_MCP_ACCESS;
--- DROP WAREHOUSE IF EXISTS WKS_MCP_ACCESS_WH;
+-- DROP WAREHOUSE IF EXISTS AI_WH;  -- only if no longer needed by any other script

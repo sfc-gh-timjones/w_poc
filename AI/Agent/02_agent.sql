@@ -4,6 +4,10 @@
 --
 -- Creates: WKS_POC.REPORTING.WKS_COMPLIANCE_AGENT
 --
+-- Also creates AI_WH — the shared XSmall Gen2 warehouse used by the agent
+-- for Cortex Analyst queries. Scripts 03 and 04 grant WKS_MCP_ACCESS
+-- USAGE on this warehouse.
+--
 -- The agent uses Cortex Analyst (via the semantic view) to convert
 -- natural language questions into SQL and return results. It also
 -- supports data_to_chart for visual output.
@@ -18,6 +22,18 @@ USE ROLE ACCOUNTADMIN;
 USE DATABASE WKS_POC;
 USE SCHEMA REPORTING;
 USE WAREHOUSE INGESTION_WH;
+
+-- =====================================================================
+-- SECTION 1 — AI WAREHOUSE
+-- =====================================================================
+-- Shared XSmall Gen2 warehouse for all AI/agent workloads.
+-- Scripts 03 (claude.ai) and 04 (Cursor) grant WKS_MCP_ACCESS USAGE on it.
+
+CREATE WAREHOUSE IF NOT EXISTS AI_WH
+  WAREHOUSE_SIZE = 'XSMALL'
+  AUTO_SUSPEND   = 30
+  AUTO_RESUME    = TRUE
+  COMMENT        = 'Shared warehouse for Cortex Agent and MCP server queries';
 
 -- Grant ACCOUNTADMIN SELECT on the semantic view before creating the agent
 GRANT SELECT ON SEMANTIC VIEW WKS_POC.REPORTING.WKS_COMPLIANCE_ANALYST
@@ -80,7 +96,7 @@ CREATE OR REPLACE AGENT WKS_POC.REPORTING.WKS_COMPLIANCE_AGENT
       semantic_view: "WKS_POC.REPORTING.WKS_COMPLIANCE_ANALYST"
       execution_environment:
         type: warehouse
-        warehouse: INGESTION_WH
+        warehouse: AI_WH
       query_timeout: 60
   $$;
 

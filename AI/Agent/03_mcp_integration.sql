@@ -3,10 +3,11 @@
 -- Run as ACCOUNTADMIN after 02_agent.sql.
 --
 -- Creates:
---   WKS_MCP_ACCESS_WH                      — XS Gen2 warehouse (30s autosuspend)
 --   WKS_POC.REPORTING.WKS_COMPLIANCE_MCP  — MCP server object
 --   WKS_MCP_ACCESS                         — dedicated access role
 --   WKS_MCP_OAUTH                          — OAuth integration (claude.ai web)
+--
+-- Requires: 02_agent.sql already run (creates AI_WH)
 --
 -- =====================================================================
 -- HOW MCP AUTHENTICATION WORKS
@@ -45,19 +46,7 @@ USE SCHEMA REPORTING;
 USE WAREHOUSE INGESTION_WH;
 
 -- =====================================================================
--- SECTION 1 — WAREHOUSE
--- =====================================================================
--- Dedicated XSmall warehouse for MCP sessions. Gen2 is the default for
--- all new standard Snowflake warehouses (no extra parameter needed).
-
-CREATE WAREHOUSE IF NOT EXISTS WKS_MCP_ACCESS_WH
-  WAREHOUSE_SIZE   = 'XSMALL'
-  AUTO_SUSPEND     = 30
-  AUTO_RESUME      = TRUE
-  COMMENT          = 'Dedicated warehouse for MCP server access (AI clients)';
-
--- =====================================================================
--- SECTION 2 — MCP SERVER OBJECT
+-- SECTION 1 — MCP SERVER OBJECT
 -- =====================================================================
 
 -- Exposes WKS_COMPLIANCE_AGENT as the single tool on this MCP server.
@@ -83,7 +72,7 @@ CREATE OR REPLACE MCP SERVER WKS_POC.REPORTING.WKS_COMPLIANCE_MCP
   $$;
 
 -- =====================================================================
--- SECTION 3 — ACCESS ROLE + GRANT CHAIN
+-- SECTION 2 — ACCESS ROLE + GRANT CHAIN
 -- =====================================================================
 
 CREATE ROLE IF NOT EXISTS WKS_MCP_ACCESS;
@@ -92,10 +81,10 @@ CREATE ROLE IF NOT EXISTS WKS_MCP_ACCESS;
 GRANT DATABASE ROLE SNOWFLAKE.CORTEX_AGENT_USER TO ROLE WKS_MCP_ACCESS;
 
 -- Object access chain
-GRANT USAGE  ON WAREHOUSE WKS_MCP_ACCESS_WH                         TO ROLE WKS_MCP_ACCESS;
+GRANT USAGE  ON WAREHOUSE AI_WH                                      TO ROLE WKS_MCP_ACCESS;
 GRANT USAGE  ON DATABASE  WKS_POC                                   TO ROLE WKS_MCP_ACCESS;
 GRANT USAGE  ON SCHEMA    WKS_POC.REPORTING                         TO ROLE WKS_MCP_ACCESS;
-GRANT USAGE  ON MCP SERVER WKS_POC.REPORTING.WKS_COMPLIANCE_MCP     TO ROLE WKS_MCP_ACCESS;  -- also run this in 04 if needed
+GRANT USAGE  ON MCP SERVER WKS_POC.REPORTING.WKS_COMPLIANCE_MCP     TO ROLE WKS_MCP_ACCESS;
 GRANT USAGE  ON AGENT WKS_POC.REPORTING.WKS_COMPLIANCE_AGENT        TO ROLE WKS_MCP_ACCESS;
 GRANT SELECT ON SEMANTIC VIEW WKS_POC.REPORTING.WKS_COMPLIANCE_ANALYST TO ROLE WKS_MCP_ACCESS;
 GRANT SELECT ON TABLE WKS_POC.TRANSFORMATIONS.RISK_COMPLIANCE_REPORT   TO ROLE WKS_MCP_ACCESS;
@@ -112,10 +101,10 @@ GRANT ROLE WKS_MCP_ACCESS TO ROLE SYSADMIN;
 --   GRANT ROLE WKS_MCP_ACCESS TO USER <snowflake_username>;
 --   ALTER USER <snowflake_username>
 --     SET DEFAULT_ROLE = 'WKS_MCP_ACCESS'
---         DEFAULT_WAREHOUSE = 'WKS_MCP_ACCESS_WH';
+--         DEFAULT_WAREHOUSE = 'AI_WH';
 
 -- =====================================================================
--- SECTION 4 — OAUTH INTEGRATION (claude.ai web only)
+-- SECTION 3 — OAUTH INTEGRATION (claude.ai web only)
 -- =====================================================================
 -- Use OAUTH_CLIENT_TYPE = 'PUBLIC' for Claude.ai (web). Claude requests
 -- session:role:all scope; the session uses the user's DEFAULT_ROLE.
@@ -141,7 +130,7 @@ SELECT
 FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()));
 
 -- =====================================================================
--- SECTION 5 — VERIFY
+-- SECTION 4 — VERIFY
 -- =====================================================================
 
 SHOW MCP SERVERS IN SCHEMA WKS_POC.REPORTING;
@@ -153,7 +142,7 @@ SELECT
     '.snowflakecomputing.com/api/v2/databases/WKS_POC/schemas/REPORTING/mcp-servers/WKS_COMPLIANCE_MCP' AS mcp_server_url;
 
 -- =====================================================================
--- SECTION 6 — CLAUDE DESKTOP SETUP (PAT auth — Option B)
+-- SECTION 5 — CLAUDE DESKTOP SETUP (PAT auth — Option B)
 -- =====================================================================
 --
 -- Step 1: Generate a PAT for each user who needs access.
@@ -193,11 +182,11 @@ SELECT
 -- Step 5: Test by asking: "Which locations are missing forms this month?"
 --
 -- =====================================================================
--- SECTION 7 — CLEANUP (run when demo is done)
+-- SECTION 6 — CLEANUP (run when demo is done)
 -- =====================================================================
 
 -- DROP MCP SERVER   IF EXISTS WKS_POC.REPORTING.WKS_COMPLIANCE_MCP;
 -- DROP SECURITY INTEGRATION IF EXISTS WKS_MCP_OAUTH;
 -- REVOKE ROLE WKS_MCP_ACCESS FROM ROLE SYSADMIN;
 -- DROP ROLE      IF EXISTS WKS_MCP_ACCESS;
--- DROP WAREHOUSE IF EXISTS WKS_MCP_ACCESS_WH;
+-- (AI_WH is owned by 02_agent.sql — drop it there if doing full teardown)
