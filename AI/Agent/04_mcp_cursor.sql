@@ -8,22 +8,23 @@
 --   WKS_MCP_ACCESS_WH                             — XS Gen2 warehouse (30s autosuspend)
 --   WKS_MCP_ACCESS                                — dedicated access role + all grants
 --   WKS_POC.REPORTING.WKS_COMPLIANCE_CURSOR_MCP  — MCP server for Cursor
---   WKS_MCP_OAUTH_CURSOR                          — OAuth integration (Cursor)
 --
 -- =====================================================================
--- HOW CURSOR OAUTH WORKS
+-- AUTHENTICATION: PAT (Programmatic Access Token)
 -- =====================================================================
 --
--- Cursor uses a CONFIDENTIAL OAuth client with both a CLIENT_ID and
--- CLIENT_SECRET stored in mcp.json (or env vars). When you click Sign In
--- in Cursor's MCP panel, it opens a browser for the Snowflake consent
--- screen. After approving, the token is stored and the tool appears.
+-- Cursor initiates OAuth using http://localhost:8787/callback as its
+-- redirect URI. Snowflake rejects http://localhost redirect URIs (requires
+-- TLS) unless a specific account parameter is enabled — which is not
+-- available on most accounts. The result is a "redirect_uri mismatch" error
+-- even if you correctly register the URI.
 --
--- REDIRECT URI:
---   The placeholder below is https://cursor.sh/oauth/callback. If Cursor
---   shows a redirect_uri_mismatch error when you sign in, copy the URI
---   from the error, update OAUTH_REDIRECT_URI in Section 4, and re-run
---   that CREATE OR REPLACE statement only.
+-- Use a PAT instead. It bypasses OAuth entirely and works identically to
+-- the Claude Desktop setup in script 03. Each user generates their own
+-- PAT scoped to WKS_MCP_ACCESS, and Snowflake enforces identity and RBAC
+-- normally. If a Row Access Policy is applied to RISK_COMPLIANCE_REPORT
+-- with predicate CURRENT_USER_EMAIL() = "DL Email Address", each DL
+-- automatically sees only their own data.
 --
 -- =====================================================================
 
@@ -35,9 +36,8 @@ USE WAREHOUSE INGESTION_WH;
 -- =====================================================================
 -- SECTION 1 — WAREHOUSE
 -- =====================================================================
--- XSmall Gen2 warehouse dedicated to MCP sessions. Gen2 is the default
--- for all new standard Snowflake warehouses (no extra flag needed).
--- Using IF NOT EXISTS so this is safe to re-run alongside script 03.
+-- XSmall Gen2 dedicated to MCP sessions. IF NOT EXISTS is safe if
+-- script 03 was already run.
 
 CREATE WAREHOUSE IF NOT EXISTS WKS_MCP_ACCESS_WH
   WAREHOUSE_SIZE   = 'XSMALL'
@@ -46,7 +46,7 @@ CREATE WAREHOUSE IF NOT EXISTS WKS_MCP_ACCESS_WH
   COMMENT          = 'Dedicated warehouse for MCP server access (AI clients)';
 
 -- =====================================================================
--- SECTION 2 — ACCESS ROLE
+-- SECTION 2 — ACCESS ROLE + GRANT CHAIN
 -- =====================================================================
 
 CREATE ROLE IF NOT EXISTS WKS_MCP_ACCESS;
@@ -93,32 +93,10 @@ GRANT USAGE ON MCP SERVER WKS_POC.REPORTING.WKS_COMPLIANCE_CURSOR_MCP
   TO ROLE WKS_MCP_ACCESS;
 
 -- =====================================================================
--- SECTION 4 — OAUTH INTEGRATION FOR CURSOR (CONFIDENTIAL client)
+-- SECTION 4 — GET MCP SERVER URL
 -- =====================================================================
--- Cursor sends both CLIENT_ID and CLIENT_SECRET during the token exchange.
--- Use OAUTH_CLIENT_TYPE = 'CONFIDENTIAL' to match.
---
--- If Cursor shows redirect_uri_mismatch when you Sign In:
---   1. Copy the URI from the error message
---   2. Update OAUTH_REDIRECT_URI below
---   3. Re-run this CREATE OR REPLACE statement only
+-- Run this query and copy the value into your mcp.json "url" field.
 
-CREATE OR REPLACE SECURITY INTEGRATION WKS_MCP_OAUTH_CURSOR
-  TYPE = OAUTH
-  OAUTH_CLIENT = CUSTOM
-  ENABLED = TRUE
-  OAUTH_CLIENT_TYPE = 'CONFIDENTIAL'
-  OAUTH_REDIRECT_URI = 'https://cursor.sh/oauth/callback'
-  OAUTH_USE_SECONDARY_ROLES = NONE
-  ALLOWED_ROLES_LIST = ('WKS_MCP_ACCESS');
-
--- =====================================================================
--- SECTION 5 — GET MCP URL AND CREDENTIALS
--- =====================================================================
--- Run these two queries and copy the values into your mcp.json (Step 2
--- below) or set them as environment variables.
-
--- MCP server URL (paste into mcp.json "url" field):
 SELECT
   'https://'
   || LOWER(CURRENT_ORGANIZATION_NAME()) || '-'
@@ -126,53 +104,55 @@ SELECT
   || '.snowflakecomputing.com/api/v2/databases/WKS_POC/schemas/REPORTING/mcp-servers/WKS_COMPLIANCE_CURSOR_MCP'
   AS mcp_server_url;
 
--- OAuth credentials (paste CLIENT_ID and OAUTH_CLIENT_SECRET into mcp.json):
-SELECT SYSTEM$SHOW_OAUTH_CLIENT_SECRETS('WKS_MCP_OAUTH_CURSOR');
-
 -- =====================================================================
--- SECTION 6 — CURSOR SETUP
+-- SECTION 5 — CURSOR SETUP (PAT auth)
 -- =====================================================================
 --
--- Step 1: Set environment variables (keeps secrets out of the config file).
+-- Step 1: Generate a PAT for each user who needs Cursor access.
+--   Snowsight → Admin → Security → Programmatic Access Tokens
+--   → Generate Token
+--   - Role: WKS_MCP_ACCESS
+--   - Set an expiry (e.g. 90 days)
+--   - Copy the token secret — you only see it once.
+--
+-- Step 2: Set an environment variable for the token.
 --
 --   macOS/Linux (add to ~/.zshrc or ~/.bashrc, then `source ~/.zshrc`):
---     export MCP_CLIENT_ID="<OAUTH_CLIENT_ID from Section 5>"
---     export MCP_CLIENT_SECRET="<OAUTH_CLIENT_SECRET from Section 5>"
+--     export SNOWFLAKE_MCP_PAT="<token secret from Step 1>"
 --
 --   Windows (PowerShell):
---     [Environment]::SetEnvironmentVariable("MCP_CLIENT_ID", "<id>", "User")
---     [Environment]::SetEnvironmentVariable("MCP_CLIENT_SECRET", "<secret>", "User")
+--     [Environment]::SetEnvironmentVariable("SNOWFLAKE_MCP_PAT", "<token>", "User")
 --
--- Step 2: Edit ~/.cursor/mcp.json (macOS/Linux) or
+-- Step 3: Edit ~/.cursor/mcp.json (macOS/Linux) or
 --         %APPDATA%\Cursor\User\mcp.json (Windows).
---         Paste the mcp_server_url value from Section 5 into "url".
+--         Paste the mcp_server_url value from Section 4 into "url".
 --
 -- {
 --   "mcpServers": {
 --     "wks-compliance": {
---       "url": "<mcp_server_url from Section 5>",
---       "auth": {
---         "CLIENT_ID": "${env:MCP_CLIENT_ID}",
---         "CLIENT_SECRET": "${env:MCP_CLIENT_SECRET}"
+--       "url": "<mcp_server_url from Section 4>",
+--       "headers": {
+--         "Authorization": "Bearer ${env:SNOWFLAKE_MCP_PAT}",
+--         "X-Snowflake-Authorization-Token-Type": "PROGRAMMATIC_ACCESS_TOKEN"
 --       }
 --     }
 --   }
 -- }
 --
--- Step 3: Restart Cursor (or Cursor → Settings → MCP → refresh icon).
+-- Step 4: Restart Cursor (or Cursor → Settings → MCP → refresh icon).
 --
--- Step 4: Cursor → Settings → MCP → find "wks-compliance" → Sign in.
---         A browser opens for Snowflake OAuth consent. Sign in and approve.
+-- Step 5: The WKS Compliance Agent tool appears in Cursor's tool list.
+--         Test: in Cursor AI chat, ask "Which locations are missing
+--         safety forms this month?"
 --
---         If you see redirect_uri_mismatch: copy the URI from the error,
---         update OAUTH_REDIRECT_URI in Section 4, re-run that statement,
---         then try Sign in again.
---
--- Step 5: Test in Cursor AI chat:
---         "Which locations are missing safety forms this month?"
+-- Why not OAuth?
+--   Cursor uses http://localhost:8787/callback as its redirect URI.
+--   Snowflake requires HTTPS for redirect URIs. The account parameter
+--   that bypasses this restriction (OAUTH_ALLOW_NON_TLS_REDIRECT_URI)
+--   is not available on most Snowflake accounts. PAT is the workaround.
 --
 -- =====================================================================
--- SECTION 7 — USER SETUP
+-- SECTION 6 — USER SETUP
 -- =====================================================================
 -- Each user needs WKS_MCP_ACCESS as their DEFAULT_ROLE and
 -- WKS_MCP_ACCESS_WH as their DEFAULT_WAREHOUSE:
@@ -183,12 +163,11 @@ SELECT SYSTEM$SHOW_OAUTH_CLIENT_SECRETS('WKS_MCP_OAUTH_CURSOR');
 --         DEFAULT_WAREHOUSE = 'WKS_MCP_ACCESS_WH';
 --
 -- =====================================================================
--- SECTION 8 — CLEANUP
+-- SECTION 7 — CLEANUP
 -- =====================================================================
 
--- DROP MCP SERVER   IF EXISTS WKS_POC.REPORTING.WKS_COMPLIANCE_CURSOR_MCP;
--- DROP SECURITY INTEGRATION IF EXISTS WKS_MCP_OAUTH_CURSOR;
--- (Shared objects — only drop if you are also cleaning up script 03):
+-- DROP MCP SERVER IF EXISTS WKS_POC.REPORTING.WKS_COMPLIANCE_CURSOR_MCP;
+-- (Shared objects — only drop if also cleaning up script 03):
 -- REVOKE ROLE WKS_MCP_ACCESS FROM ROLE SYSADMIN;
 -- DROP ROLE      IF EXISTS WKS_MCP_ACCESS;
 -- DROP WAREHOUSE IF EXISTS WKS_MCP_ACCESS_WH;
