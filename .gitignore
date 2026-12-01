@@ -24,3 +24,6 @@
 
 # Tim's demo-account copy (mock-pointed). Local only.
 /sbn_ingest_lift_shift_demo/
+
+# Cursor MCP setup (contains PAT instructions — keep local)
+/AI/Agent/04_mcp_cursor.sql
