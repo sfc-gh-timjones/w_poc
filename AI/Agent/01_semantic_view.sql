@@ -47,7 +47,7 @@ CREATE OR REPLACE SEMANTIC VIEW WKS_POC.REPORTING.WKS_COMPLIANCE_ANALYST
   DIMENSIONS (
     compliance_report.compliance_period
       AS "Compliance Proxy Date"
-      COMMENT = 'The compliance reporting period (first day of the month). Filter to the latest date <= CURRENT_DATE() for the most recent period.',
+      COMMENT = 'The compliance reporting period (always the 1st of the month). The most recent COMPLETED period is the latest date BEFORE the current calendar month: DATE_TRUNC(''MONTH'', CURRENT_DATE()). Do NOT use the current month — forms are still being submitted.',
 
     compliance_report.location_name
       AS "LocationDesc"
@@ -138,7 +138,7 @@ CREATE OR REPLACE SEMANTIC VIEW WKS_POC.REPORTING.WKS_COMPLIANCE_ANALYST
 
   COMMENT = 'WKS safety compliance — monthly form completion, chargeback, and WKS+ rates by location, district, brand, and state.'
 
-  AI_SQL_GENERATION 'When asked about "this month" or "the latest period", filter Compliance Proxy Date to the most recent date that is <= CURRENT_DATE(). Format chargeback as dollar amounts. Format completion rates as percentages.'
+  AI_SQL_GENERATION 'When asked about "this month", "the latest period", "current period", or "this period", filter Compliance Proxy Date to the most recent COMPLETED month: MAX("Compliance Proxy Date") WHERE "Compliance Proxy Date" < DATE_TRUNC(''MONTH'', CURRENT_DATE()). Do NOT include the current calendar month — forms are still being submitted and the data will be incomplete. Format chargeback as dollar amounts (e.g. $562.50). Format completion rates as percentages (e.g. 87%).'
 
   AI_VERIFIED_QUERIES (
     missing_locations_this_month AS (
@@ -146,21 +146,21 @@ CREATE OR REPLACE SEMANTIC VIEW WKS_POC.REPORTING.WKS_COMPLIANCE_ANALYST
       VERIFIED_AT 1764556800
       ONBOARDING_QUESTION TRUE
       VERIFIED_BY '(STEWARD = wks_data_team)'
-      SQL 'SELECT "LocationDesc" AS location, "District Leader & Area Filter" AS district, "Monthly Employee Safety Behavior Observation Form Completion" AS emp_obs, "Monthly Safety Committee Meeting Form Completion" AS safety_mtg, "Monthly Store Inspection Form Completion" AS store_insp, "Chargeback" AS chargeback FROM WKS_POC.TRANSFORMATIONS.RISK_COMPLIANCE_REPORT WHERE "Compliance Proxy Date" = (SELECT MAX("Compliance Proxy Date") FROM WKS_POC.TRANSFORMATIONS.RISK_COMPLIANCE_REPORT WHERE "Compliance Proxy Date" <= CURRENT_DATE()) AND ("Monthly Employee Safety Behavior Observation Form Encoded" = 0 OR "Monthly Safety Committee Meeting Form Encoded" = 0 OR "Monthly Store Inspection Form Encoded" = 0) ORDER BY "District Leader & Area Filter", "LocationDesc"'
+      SQL 'SELECT "LocationDesc" AS location, "District Leader & Area Filter" AS district, "Monthly Employee Safety Behavior Observation Form Completion" AS emp_obs, "Monthly Safety Committee Meeting Form Completion" AS safety_mtg, "Monthly Store Inspection Form Completion" AS store_insp, "Chargeback" AS chargeback FROM WKS_POC.TRANSFORMATIONS.RISK_COMPLIANCE_REPORT WHERE "Compliance Proxy Date" = (SELECT MAX("Compliance Proxy Date") FROM WKS_POC.TRANSFORMATIONS.RISK_COMPLIANCE_REPORT WHERE "Compliance Proxy Date" < DATE_TRUNC(''MONTH'', CURRENT_DATE())) AND ("Monthly Employee Safety Behavior Observation Form Encoded" = 0 OR "Monthly Safety Committee Meeting Form Encoded" = 0 OR "Monthly Store Inspection Form Encoded" = 0) ORDER BY "District Leader & Area Filter", "LocationDesc"'
     ),
     chargeback_by_district AS (
       QUESTION 'What is the total chargeback by district this period?'
       VERIFIED_AT 1764556800
       ONBOARDING_QUESTION TRUE
       VERIFIED_BY '(STEWARD = wks_data_team)'
-      SQL 'SELECT "District Leader & Area Filter" AS district, COUNT(*) AS total_locations, AVG(("Monthly Employee Safety Behavior Observation Form Encoded" + "Monthly Safety Committee Meeting Form Encoded" + "Monthly Store Inspection Form Encoded") / 3.0) * 100 AS overall_compliance_pct, SUM("Chargeback") AS total_chargeback FROM WKS_POC.TRANSFORMATIONS.RISK_COMPLIANCE_REPORT WHERE "Compliance Proxy Date" = (SELECT MAX("Compliance Proxy Date") FROM WKS_POC.TRANSFORMATIONS.RISK_COMPLIANCE_REPORT WHERE "Compliance Proxy Date" <= CURRENT_DATE()) GROUP BY "District Leader & Area Filter" ORDER BY total_chargeback DESC'
+      SQL 'SELECT "District Leader & Area Filter" AS district, COUNT(*) AS total_locations, AVG(("Monthly Employee Safety Behavior Observation Form Encoded" + "Monthly Safety Committee Meeting Form Encoded" + "Monthly Store Inspection Form Encoded") / 3.0) * 100 AS overall_compliance_pct, SUM("Chargeback") AS total_chargeback FROM WKS_POC.TRANSFORMATIONS.RISK_COMPLIANCE_REPORT WHERE "Compliance Proxy Date" = (SELECT MAX("Compliance Proxy Date") FROM WKS_POC.TRANSFORMATIONS.RISK_COMPLIANCE_REPORT WHERE "Compliance Proxy Date" < DATE_TRUNC(''MONTH'', CURRENT_DATE())) GROUP BY "District Leader & Area Filter" ORDER BY total_chargeback DESC'
     ),
     compliance_by_brand AS (
       QUESTION 'What is the compliance rate by brand?'
       VERIFIED_AT 1764556800
       ONBOARDING_QUESTION FALSE
       VERIFIED_BY '(STEWARD = wks_data_team)'
-      SQL 'SELECT "FranchisorAbbr" AS brand, COUNT(*) AS locations, AVG("Monthly Employee Safety Behavior Observation Form Encoded") * 100 AS emp_obs_pct, AVG("Monthly Safety Committee Meeting Form Encoded") * 100 AS safety_mtg_pct, AVG("Monthly Store Inspection Form Encoded") * 100 AS store_insp_pct, SUM("Chargeback") AS total_chargeback FROM WKS_POC.TRANSFORMATIONS.RISK_COMPLIANCE_REPORT WHERE "Compliance Proxy Date" = (SELECT MAX("Compliance Proxy Date") FROM WKS_POC.TRANSFORMATIONS.RISK_COMPLIANCE_REPORT WHERE "Compliance Proxy Date" <= CURRENT_DATE()) GROUP BY "FranchisorAbbr" ORDER BY total_chargeback DESC'
+      SQL 'SELECT "FranchisorAbbr" AS brand, COUNT(*) AS locations, AVG("Monthly Employee Safety Behavior Observation Form Encoded") * 100 AS emp_obs_pct, AVG("Monthly Safety Committee Meeting Form Encoded") * 100 AS safety_mtg_pct, AVG("Monthly Store Inspection Form Encoded") * 100 AS store_insp_pct, SUM("Chargeback") AS total_chargeback FROM WKS_POC.TRANSFORMATIONS.RISK_COMPLIANCE_REPORT WHERE "Compliance Proxy Date" = (SELECT MAX("Compliance Proxy Date") FROM WKS_POC.TRANSFORMATIONS.RISK_COMPLIANCE_REPORT WHERE "Compliance Proxy Date" < DATE_TRUNC(''MONTH'', CURRENT_DATE())) GROUP BY "FranchisorAbbr" ORDER BY total_chargeback DESC'
     )
   );
 
